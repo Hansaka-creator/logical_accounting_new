@@ -6,7 +6,7 @@ import QuizTimer from '@/components/QuizTimer';
 import { assetUrl } from '@/lib/assets';
 import { dqMarks, dqNumber, dqParts, dqType, type QuestionRow } from '@/lib/daily-core';
 import {
-  attemptCount, dailyQuestions, findOpenQuiz, freshGrant, publishedQuiz, questionsForDate, quizNumber,
+  attemptCount, dailyQuestions, findOpenQuiz, freshGrant, hasUntimedGrant, publishedQuiz, questionsForDate, quizNumber,
   startSession, storedSession, today,
 } from '@/lib/daily';
 import { displayText, formatQuestionHtml } from '@/lib/rich';
@@ -37,13 +37,14 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? '') ? (sp.date as string) : t;
   const wantsStart = sp.start !== undefined;
 
-  // Past dates are the "missed quiz" flow, which arrives in the next part.
-  if (date < t) redirect('/dashboard');
+  if (date > t) redirect('/dashboard');
+  const untimedGrant = date < t && quizId > 0 ? await hasUntimedGrant(user.id, quizId, date) : false;
+  if (date < t && !untimedGrant) redirect('/missed-quizzes');
 
   const nowUnix = Math.floor(Date.now() / 1000);
   const existingRun = quizId > 0 ? await storedSession(user.id, quizId, date) : null;
   const resuming = !!existingRun && Math.floor(new Date(existingRun.expires_at.replace(' ', 'T') + '+05:30').getTime() / 1000) > nowUnix;
-  const quiz = resuming ? await publishedQuiz(quizId) : await findOpenQuiz(user.id, quizId, date);
+  const quiz = untimedGrant ? await publishedQuiz(quizId) : resuming ? await publishedQuiz(quizId) : await findOpenQuiz(user.id, quizId, date);
 
   const shell = (node: ReactNode) => <main className="shell narrow">{node}</main>;
 
@@ -97,15 +98,15 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
     return shell(
       <Card icon="📝" title={`Quiz ${pad(number)}`}>
         <p><strong>One attempt per student</strong> is allowed for this quiz.</p>
-        <p>This quiz contains <strong>{current.length} questions</strong> and has a time limit of <strong>{timeLimit} minutes</strong>.</p>
+        <p>This quiz contains <strong>{current.length} questions</strong>{untimedGrant ? '. Your approved access stays open until you submit.' : <> and has a time limit of <strong>{timeLimit} minutes</strong>.</>} </p>
         <Link className="btn" href={`/quiz?quiz=${quiz.id}&date=${date}&start=1`}>Start Quiz →</Link>
       </Card>,
     );
   }
 
   const questions = await dailyQuestions(user.id, quiz.id, date, current, true);
-  const deadline = await startSession(user.id, quiz.id, date, timeLimit);
-  const secondsLeft = Math.max(0, deadline - Math.floor(Date.now() / 1000));
+  const deadline = untimedGrant ? null : await startSession(user.id, quiz.id, date, timeLimit);
+  const secondsLeft = deadline == null ? 0 : Math.max(0, deadline - Math.floor(Date.now() / 1000));
 
   return (
     <main className="shell narrow">
@@ -113,12 +114,12 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
         <div>
           <div className="eyebrow">DAILY QUIZ</div>
           <h1>Quiz {pad(number)}</h1>
-          <p>{questions.length} questions • One attempt • Time limit {timeLimit} minutes</p>
+        <p>{questions.length} questions • One attempt • {untimedGrant ? 'Approved missed quiz · untimed' : `Time limit ${timeLimit} minutes`}</p>
         </div>
-        <div className="timer-box">
+      {!untimedGrant && <div className="timer-box">
           <small>TIME REMAINING</small>
           <QuizTimer seconds={secondsLeft} formId="quizForm" />
-        </div>
+      </div>}
       </section>
 
       <form method="post" action="/quiz/submit" id="quizForm" className="quiz-form">

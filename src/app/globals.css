@@ -185,8 +185,26 @@ a.chip { text-decoration: none; }
 .expl-label { display: block; margin-bottom: 4px; font-size: .8rem; color: var(--brand); }
 .result-actions { margin-top: 24px; } .result-actions .btn { text-decoration: none; }
 .result-note { margin-top: 14px; font-size: .8rem; color: var(--muted); }
+.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin: 18px 0 22px; }
+.page-heading h1 { margin: 0 0 6px; font-size: clamp(1.65rem, 4vw, 2.15rem); letter-spacing: -.025em; }
+.page-heading p { margin: 0; max-width: 680px; color: var(--muted); line-height: 1.55; }
+.page-heading .btn { width: auto; flex: none; text-decoration: none; }
+.request-list { display: grid; gap: 12px; }
+.request-card { padding: 20px 22px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.request-info h2 { margin: 8px 0 3px; font-size: 1.08rem; }
+.request-info p { margin: 0; color: var(--muted); font-size: .9rem; }
+.request-info .request-status { margin-top: 8px; font-weight: 700; }
+.request-status.pending { color: #8a6500; } .request-status.rejected { color: #b42318; } .request-status.granted { color: #17734e; }
+.request-card .btn { width: auto; flex: none; text-decoration: none; }
+.request-card form { margin: 0; }
+.notice-card, .empty-list { padding: 22px 24px; margin: 14px 0; }
+.empty-list h2 { margin: 0 0 6px; font-size: 1.15rem; } .empty-list p { margin: 0; color: var(--muted); }
+.history-list { margin-top: 14px; } .history-limit { margin: 16px 2px 0; }
+.page-footer-link { margin: 18px 2px 0; } .page-footer-link a { color: var(--brand); font-weight: 700; text-decoration: none; }
 @media (max-width: 560px) {
   .quiz-top { flex-direction: column; align-items: flex-start; position: static; }
   .timer-box { text-align: left; } .today { flex-direction: column; align-items: flex-start; }
   .question-card, .result-card { padding: 20px 16px; } .result-stats { grid-template-columns: 1fr; }
+  .page-heading, .request-card { flex-direction: column; align-items: stretch; }
+  .page-heading .btn, .request-card .btn { width: 100%; text-align: center; }
 }

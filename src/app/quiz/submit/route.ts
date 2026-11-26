@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { getUser } from '@/lib/session';
 import { submitDaily } from '@/lib/daily';
+import { processDailyMarkJobs } from '@/lib/daily-marking';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,11 @@ export async function POST(req: Request) {
 
   const result = await submitDaily(user.id, quizId, date, form, Math.floor(Date.now() / 1000));
   if (!result.ok) return page(result.status, result.title, result.message, result.linkHref, result.linkText);
+
+  after(async () => {
+    try { await processDailyMarkJobs(1); }
+    catch (e) { console.error('Background daily marking failed', e); }
+  });
 
   return NextResponse.redirect(new URL(`/result?quiz=${quizId}&date=${date}`, req.url), 303);
 }

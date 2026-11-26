@@ -68,7 +68,7 @@ export default async function ResultPage({ searchParams }: { searchParams: Promi
                     {d.parts.map((p, i) => (
                       <li key={i}>
                         <span>{i + 1}. {p.label}</span>
-                        <em>{p.status === 'final' || p.marks != null ? `${dqNumber(p.marks ?? 0)} / ${dqNumber(p.max)}` : 'Waiting for marking'}</em>
+                        <em>{p.marks != null ? `${dqNumber(p.marks)} / ${dqNumber(p.max)}` : p.aiDecision === 'review' ? 'Needs teacher review' : 'Waiting for marking'}</em>
                       </li>
                     ))}
                   </ul>

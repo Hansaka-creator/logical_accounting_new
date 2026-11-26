@@ -64,11 +64,10 @@ export default async function Dashboard() {
       </section>
 
       <section className="glass next">
-        <h2>Coming next in the new site</h2>
+        <h2>Your quizzes</h2>
         <ul>
-          <li><span>Quiz history &amp; missed quizzes</span><span className="chip">Part 2b</span></li>
-          <li><span>Past papers, lesson practice &amp; resources</span><span className="chip">Part 3</span></li>
-          <li><span>Mistakes practice, revision &amp; progress reports</span><span className="chip">Part 4</span></li>
+          <li><span>Review every submitted quiz</span><Link className="chip" href="/history">Quiz history →</Link></li>
+          <li><span>Ask for access to a quiz you missed</span><Link className="chip" href="/missed-quizzes">Missed quizzes →</Link></li>
         </ul>
       </section>
     </div>
