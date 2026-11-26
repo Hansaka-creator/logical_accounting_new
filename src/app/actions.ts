@@ -21,8 +21,10 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
   if (!email || !password) return { error: 'Please enter your email and password.', values };
 
   const lock = await getLock();
-  if (lock && lock.count >= 5 && Date.now() - lock.at < 10 * 60_000)
-    return { error: 'Too many failed attempts. Please wait 10 minutes and try again.', values };
+  if (lock && lock.count >= 5 && Date.now() - lock.at < 10 * 60_000) {
+    const mins = Math.max(1, Math.ceil((10 * 60_000 - (Date.now() - lock.at)) / 60_000));
+    return { error: `Too many failed attempts. Please wait ${mins} minute${mins === 1 ? '' : 's'} and try again.`, values };
+  }
 
   const user = await checkLogin(email, password);
   if (!user) {

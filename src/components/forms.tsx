@@ -25,16 +25,37 @@ function Notice({ state, notice }: { state: FormState; notice?: string }) {
   );
 }
 
-function Password({ id, name, label, placeholder, autoComplete }: { id: string; name: string; label: string; placeholder: string; autoComplete: string }) {
+function Password({ id, name, label, placeholder, autoComplete, value, onChange }: { id: string; name: string; label: string; placeholder: string; autoComplete: string; value?: string; onChange?: (v: string) => void }) {
   const [show, setShow] = useState(false);
   return (
     <div>
       <label htmlFor={id}>{label}</label>
       <div className="pw">
-        <input id={id} name={name} type={show ? 'text' : 'password'} required placeholder={placeholder} autoComplete={autoComplete} />
+        <input id={id} name={name} type={show ? 'text' : 'password'} required placeholder={placeholder} autoComplete={autoComplete} autoCapitalize="none" autoCorrect="off" spellCheck={false} value={value} onChange={onChange ? (e) => onChange(e.target.value) : undefined} />
         <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button>
       </div>
     </div>
+  );
+}
+
+
+function PasswordPair({ a, b, labelA, labelB }: { a: { id: string; name: string }; b: { id: string; name: string }; labelA: string; labelB: string }) {
+  const [p1, setP1] = useState('');
+  const [p2, setP2] = useState('');
+  const showHint = p2.length > 0;
+  const same = p1 === p2;
+  return (
+    <>
+      <div className="row2">
+        <Password id={a.id} name={a.name} label={labelA} placeholder="Min 6 characters" autoComplete="new-password" value={p1} onChange={setP1} />
+        <Password id={b.id} name={b.name} label={labelB} placeholder="Confirm password" autoComplete="new-password" value={p2} onChange={setP2} />
+      </div>
+      {showHint && (
+        <div className={'msg ' + (same ? 'ok' : 'error')} role="status" style={{ padding: '8px 12px', fontSize: '.85rem' }}>
+          {same ? 'Passwords match ✓' : 'Passwords do not match yet'}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -45,7 +66,7 @@ export function LoginForm({ notice }: { notice?: string }) {
       <h1>Log in</h1>
       <p className="sub">Welcome back. Continue your A/L Accounting practice.</p>
       <form className="stack" action={action}>
-        <Notice state={state} notice={notice} />
+        <Notice state={state} notice={state ? undefined : notice} />
         <div>
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" required placeholder="your@email.com" autoComplete="email" defaultValue={state?.values?.email ?? ''} />
@@ -102,10 +123,7 @@ export function RegisterForm() {
             </select>
           </div>
         </div>
-        <div className="row2">
-          <Password id="password" name="password" label="Password" placeholder="Min 6 characters" autoComplete="new-password" />
-          <Password id="password_confirmation" name="password_confirmation" label="Confirm password" placeholder="Confirm password" autoComplete="new-password" />
-        </div>
+        <PasswordPair a={{ id: "password", name: "password" }} b={{ id: "password_confirmation", name: "password_confirmation" }} labelA="Password" labelB="Confirm password" />
         <Submit>Create Account</Submit>
       </form>
       <div className="hint">Already have an account? <Link href="/login">Log in</Link></div>
@@ -159,8 +177,7 @@ export function ResetForm() {
       <p className="sub">Choose a password you&apos;ll remember (at least 6 characters).</p>
       <form className="stack" action={action}>
         <Notice state={state} />
-        <Password id="password" name="password" label="New password" placeholder="Min 6 characters" autoComplete="new-password" />
-        <Password id="confirm_password" name="confirm_password" label="Confirm new password" placeholder="Confirm password" autoComplete="new-password" />
+        <PasswordPair a={{ id: "password", name: "password" }} b={{ id: "confirm_password", name: "confirm_password" }} labelA="New password" labelB="Confirm new password" />
         <Submit>Update password</Submit>
       </form>
     </>

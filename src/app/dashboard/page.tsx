@@ -1,21 +1,18 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { logoutAction } from '@/app/actions';
 import Wordmark from '@/components/Wordmark';
-import { rows } from '@/lib/db';
+import { dashboardSummary } from '@/lib/daily';
 import { requireUser } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 export const dynamic = 'force-dynamic';
 
+const pad = (n: number) => String(n).padStart(2, '0');
+
 export default async function Dashboard() {
   const user = await requireUser();
-  const [detailRows, countRows] = await Promise.all([
-    rows<{ al_batch: number | null }>('SELECT al_batch FROM la_student_details WHERE user_id = ? LIMIT 1', [user.id]),
-    rows<{ n: number; best: number | null }>(
-      'SELECT COUNT(*) AS n, MAX(CASE WHEN total > 0 THEN ROUND(score * 100 / total) END) AS best FROM attempts WHERE user_id = ?', [user.id]),
-  ]);
-  const details = detailRows[0];
-  const counts = countRows[0];
+  const d = await dashboardSummary(user.id);
   const first = user.name.trim().split(/\s+/)[0];
 
   return (
@@ -27,22 +24,51 @@ export default async function Dashboard() {
 
       <section className="glass hero">
         <h1>Hello, {first} 👋</h1>
-        <p>You&apos;re logged in to the new Logical Accounting site (test version).</p>
+        <p>Welcome back to Logical Accounting. This is the new site (test version).</p>
+      </section>
+
+      <section className="glass today">
+        <div>
+          <div className="eyebrow">TODAY&apos;S QUIZ</div>
+          {d.state === 'none' && (<><h2>No quiz available right now</h2><p>New quizzes will appear here when they are published.</p></>)}
+          {d.state !== 'none' && (
+            <>
+              <h2>Quiz {pad(d.number)}{d.title ? ` · ${d.title}` : ''}</h2>
+              <p>{d.questionCount} questions · {d.timeLimit} minutes · one attempt</p>
+            </>
+          )}
+        </div>
+        {d.state === 'available' && <Link className="btn" href={`/quiz?quiz=${d.quizId}`}>Start Quiz →</Link>}
+        {d.state === 'inprogress' && <Link className="btn" href={`/quiz?quiz=${d.quizId}&start=1`}>Continue Quiz →</Link>}
+        {d.state === 'done' && <Link className="btn ghost" href={`/result?quiz=${d.quizId}`}>View My Result →</Link>}
       </section>
 
       <section className="grid3">
-        <div className="glass stat"><small>Quizzes attempted</small><strong>{counts?.n ?? 0}</strong></div>
-        <div className="glass stat"><small>Best quiz score</small><strong>{counts?.best != null ? `${counts.best}%` : '—'}</strong></div>
-        <div className="glass stat"><small>A/L batch</small><strong>{details?.al_batch ?? '—'}</strong></div>
+        <div className="glass stat"><small>Quizzes attempted</small><strong>{d.attempts}</strong></div>
+        <div className="glass stat"><small>Average score</small><strong>{d.average != null ? `${d.average}%` : '—'}</strong></div>
+        <div className="glass stat"><small>Best score</small><strong>{d.best != null ? `${d.best}%` : '—'}</strong></div>
+      </section>
+
+      <section className="glass next">
+        <h2>Recent results</h2>
+        {d.recent.length === 0 ? <p className="muted">No quizzes attempted yet.</p> : (
+          <ul>
+            {d.recent.map((r) => (
+              <li key={`${r.quizId}-${r.date}`}>
+                <span>{r.title} <small className="muted">· {r.date}</small></span>
+                <Link className="chip" href={`/result?quiz=${r.quizId}&date=${r.date}`}>{r.percent != null ? `${r.percent}%` : 'Marking…'}</Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="glass next">
         <h2>Coming next in the new site</h2>
         <ul>
-          <li><span>Daily Quiz</span><span className="chip">Part 2</span></li>
-          <li><span>Past Papers &amp; results</span><span className="chip">Part 3</span></li>
-          <li><span>Tutes &amp; resources</span><span className="chip">Part 3</span></li>
-          <li><span>Progress report</span><span className="chip">Part 4</span></li>
+          <li><span>Quiz history &amp; missed quizzes</span><span className="chip">Part 2b</span></li>
+          <li><span>Past papers, lesson practice &amp; resources</span><span className="chip">Part 3</span></li>
+          <li><span>Mistakes practice, revision &amp; progress reports</span><span className="chip">Part 4</span></li>
         </ul>
       </section>
     </div>

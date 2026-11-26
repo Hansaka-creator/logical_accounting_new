@@ -20,6 +20,7 @@ It reads and writes the **same tables as your current PHP site**, so passwords, 
 | `SESSION_SECRET` | any long random text (see below) |
 | `SITE_URL` | your Vercel address, e.g. `https://logical-accounting-new.vercel.app` |
 | `MAIL_ENABLED` | `false` (see "Email" below) |
+| `LEGACY_SITE_URL` | `https://logicalaccounting.online` (question images are still loaded from your old site) |
 
 3. Click **Deploy**.
 
@@ -39,3 +40,10 @@ To test the email code step, add these in Vercel and set `MAIL_ENABLED` to `true
 ## Notes
 - Functions run in Singapore (`vercel.json`) so they are close to the TiDB database and to Sri Lanka.
 - `robots` is set to "noindex" so Google does not list the test site.
+
+## Part 2a – Daily quiz
+
+- `/quiz` (take today's quiz), `/quiz/submit`, `/result`, and a real dashboard.
+- Handles all four question types: multiple choice, numeric, written, structured.
+- Written answers show "Waiting for marking" until the marking queue is built (Part 2b).
+- To try it, run `scripts/seed-sample-quiz.sql` in the TiDB SQL Editor. It adds one sample quiz for today.
