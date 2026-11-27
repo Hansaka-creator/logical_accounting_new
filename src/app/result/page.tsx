@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import AppHeader from '@/components/AppHeader';
 import { dqNumber } from '@/lib/daily-core';
 import { getResult } from '@/lib/daily';
 import { formatQuestionHtml } from '@/lib/rich';
@@ -23,6 +24,7 @@ export default async function ResultPage({ searchParams }: { searchParams: Promi
 
   return (
     <main className="shell narrow">
+      <AppHeader />
       <div className="glass result-card">
         <div className="result-ring" style={{ ['--pct' as string]: r.pending ? 0 : r.percent }}>
           <div>
@@ -68,7 +70,7 @@ export default async function ResultPage({ searchParams }: { searchParams: Promi
                     {d.parts.map((p, i) => (
                       <li key={i}>
                         <span>{i + 1}. {p.label}</span>
-                        <em>{p.marks != null ? `${dqNumber(p.marks)} / ${dqNumber(p.max)}` : p.aiDecision === 'review' ? 'Needs teacher review' : 'Waiting for marking'}</em>
+                        <em>{p.status === 'final' || p.marks != null ? `${dqNumber(p.marks ?? 0)} / ${dqNumber(p.max)}` : 'Waiting for marking'}</em>
                       </li>
                     ))}
                   </ul>

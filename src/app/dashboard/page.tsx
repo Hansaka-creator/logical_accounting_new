@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { logoutAction } from '@/app/actions';
-import Wordmark from '@/components/Wordmark';
+import AppHeader from '@/components/AppHeader';
 import { dashboardSummary } from '@/lib/daily';
+import { missedList } from '@/lib/missed';
 import { requireUser } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Dashboard' };
@@ -12,20 +12,23 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 export default async function Dashboard() {
   const user = await requireUser();
-  const d = await dashboardSummary(user.id);
+  const [d, missed] = await Promise.all([dashboardSummary(user.id), missedList(user.id)]);
   const first = user.name.trim().split(/\s+/)[0];
 
   return (
     <div className="shell">
-      <header className="glass topbar">
-        <Wordmark />
-        <form action={logoutAction}><button className="btn ghost" type="submit">Log out</button></form>
-      </header>
+      <AppHeader active="/dashboard" />
 
       <section className="glass hero">
         <h1>Hello, {first} 👋</h1>
         <p>Welcome back to Logical Accounting. This is the new site (test version).</p>
       </section>
+
+      {missed.activeGrants > 0 && (
+        <div className="msg ok" role="status" style={{ marginBottom: 16 }}>
+          Your teacher opened {missed.activeGrants} quiz{missed.activeGrants === 1 ? '' : 'zes'} for you. <Link href="/granted">Open {missed.activeGrants === 1 ? 'it' : 'them'} →</Link>
+        </div>
+      )}
 
       <section className="glass today">
         <div>
@@ -47,6 +50,7 @@ export default async function Dashboard() {
         <div className="glass stat"><small>Quizzes attempted</small><strong>{d.attempts}</strong></div>
         <div className="glass stat"><small>Average score</small><strong>{d.average != null ? `${d.average}%` : '—'}</strong></div>
         <div className="glass stat"><small>Best score</small><strong>{d.best != null ? `${d.best}%` : '—'}</strong></div>
+        <Link className="glass stat statlink" href="/missed"><small>Missed quizzes</small><strong>{missed.all.length}</strong></Link>
       </section>
 
       <section className="glass next">
@@ -64,10 +68,10 @@ export default async function Dashboard() {
       </section>
 
       <section className="glass next">
-        <h2>Your quizzes</h2>
+        <h2>Coming next in the new site</h2>
         <ul>
-          <li><span>Review every submitted quiz</span><Link className="chip" href="/history">Quiz history →</Link></li>
-          <li><span>Ask for access to a quiz you missed</span><Link className="chip" href="/missed-quizzes">Missed quizzes →</Link></li>
+          <li><span>Past papers, lesson practice &amp; resources</span><span className="chip">Part 3</span></li>
+          <li><span>Mistakes practice, revision &amp; progress reports</span><span className="chip">Part 4</span></li>
         </ul>
       </section>
     </div>

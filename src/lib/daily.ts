@@ -16,47 +16,29 @@ export type QuizRow = {
   id: number; title: string; publish_date: string; expires_at: string; time_limit: number | null; status: string;
 };
 
+const FAR_PAST = '1000-01-01 00:00:00';
+
 /* ---------------- which quiz can this student open? ---------------- */
 
 /** Published quiz with questions for `date`, open right now (or extended for this student). */
 export async function findOpenQuiz(uid: number, quizId: number, date: string): Promise<QuizRow | null> {
+  const eod = `${today()} 23:59:59`;
   const [q] = await rows<QuizRow>(
     `SELECT q.* FROM quizzes q
      LEFT JOIN quiz_access qa ON qa.quiz_id = q.id AND qa.user_id = ?
+     LEFT JOIN quiz_attempt_requests r ON r.quiz_id = q.id AND r.user_id = ? AND r.quiz_date = ? AND r.status = 'granted'
      WHERE q.status = 'published'
        AND (? = 0 OR q.id = ?)
        AND EXISTS (SELECT 1 FROM questions qu WHERE qu.quiz_id = q.id AND DATE(COALESCE(qu.scheduled_date, q.publish_date)) = ?)
        AND DATE(q.publish_date) <= ?
-       AND (
-         CAST(? AS DATETIME) <= LEAST(q.expires_at, CAST(CONCAT(?, ' 23:59:59') AS DATETIME))
-         OR qa.available_until >= CAST(? AS DATETIME)
-         OR EXISTS (
-           SELECT 1 FROM quiz_attempt_requests r
-           WHERE r.quiz_id = q.id AND r.user_id = ? AND DATE(r.quiz_date) = DATE(?) AND r.status = 'granted'
-             AND NOT EXISTS (
-               SELECT 1 FROM attempts a WHERE a.user_id = r.user_id AND a.quiz_id = r.quiz_id
-                 AND DATE(COALESCE(a.attempt_date, a.created_at)) = DATE(r.quiz_date)
-             )
-         )
-       )
+       AND CAST(? AS DATETIME) <= GREATEST(
+             COALESCE(LEAST(q.expires_at, CAST(? AS DATETIME)), CAST(? AS DATETIME)),
+             COALESCE(qa.available_until, CAST(? AS DATETIME)),
+             COALESCE(r.grant_until, CAST(? AS DATETIME)))
      ORDER BY q.id DESC LIMIT 1`,
-    [uid, quizId, quizId, date, today(), nowStr(), date, nowStr(), uid, date],
+    [uid, uid, today(), quizId, quizId, date, today(), nowStr(), eod, eod, FAR_PAST, FAR_PAST],
   );
   return q ?? null;
-}
-
-/** A missed quiz grant remains valid until the student submits an attempt. */
-export async function hasUntimedGrant(uid: number, quizId: number, date: string): Promise<boolean> {
-  if (date >= today()) return false;
-  const [r] = await rows<{ id: number }>(
-    `SELECT r.id FROM quiz_attempt_requests r
-     WHERE r.user_id = ? AND r.quiz_id = ? AND DATE(r.quiz_date) = DATE(?) AND r.status = 'granted'
-       AND NOT EXISTS (
-         SELECT 1 FROM attempts a WHERE a.user_id = r.user_id AND a.quiz_id = r.quiz_id
-           AND DATE(COALESCE(a.attempt_date, a.created_at)) = DATE(r.quiz_date)
-       )
-     ORDER BY r.id DESC LIMIT 1`, [uid, quizId, date]);
-  return !!r;
 }
 
 export async function publishedQuiz(quizId: number): Promise<QuizRow | null> {
@@ -120,92 +102,6 @@ export async function quizNumber(date: string): Promise<number> {
   return Math.max(1, Number(r?.n ?? 0));
 }
 
-/* ---------------- student history & missed quizzes ---------------- */
-
-export type AttemptHistoryRow = {
-  attemptId: number; quizId: number; date: string; title: string; score: number; total: number;
-  percent: number | null; gradingStatus: string;
-};
-
-export async function attemptHistory(uid: number): Promise<AttemptHistoryRow[]> {
-  const data = await rows<{
-    id: number; quiz_id: number; date: string; title: string; earned_marks: string | null; possible_marks: string | null;
-    score: number; total: number; grading_status: string | null;
-  }>(
-    `SELECT a.id, a.quiz_id, COALESCE(a.attempt_date, DATE(a.created_at)) AS date, q.title,
-            a.earned_marks, a.possible_marks, a.score, a.total, a.grading_status
-     FROM attempts a JOIN quizzes q ON q.id = a.quiz_id
-     WHERE a.user_id = ? ORDER BY a.id DESC LIMIT 100`, [uid]);
-  return data.map((a) => {
-    const score = Number(a.earned_marks ?? a.score);
-    const total = Number(a.possible_marks ?? a.total);
-    const status = String(a.grading_status ?? 'final');
-    return { attemptId: a.id, quizId: a.quiz_id, date: String(a.date).slice(0, 10), title: a.title, score, total,
-      percent: status === 'final' && total > 0 ? Math.round(score * 100 / total) : null, gradingStatus: status };
-  });
-}
-
-export type MissedQuizRow = {
-  quizId: number; quizDate: string; title: string; questionCount: number; number: number;
-  requestStatus: 'pending' | 'granted' | 'rejected' | null; requestedAt: string | null; adminNote: string | null;
-};
-
-export async function missedQuizzes(uid: number): Promise<MissedQuizRow[]> {
-  const data = await rows<{
-    quiz_id: number; quiz_date: string; title: string; question_count: number; quiz_number: number;
-    request_status: string | null; requested_at: string | null; admin_note: string | null;
-  }>(
-    `SELECT q.id AS quiz_id, DATE(COALESCE(qu.scheduled_date, q.publish_date)) AS quiz_date, q.title,
-            COUNT(*) AS question_count,
-            (SELECT COUNT(DISTINCT DATE(COALESCE(q2.scheduled_date, q2.publish_date)))
-             FROM questions q2 JOIN quizzes qx ON qx.id = q2.quiz_id
-             WHERE qx.status = 'published'
-               AND DATE(COALESCE(q2.scheduled_date, qx.publish_date)) <= DATE(COALESCE(qu.scheduled_date, q.publish_date))) AS quiz_number,
-            r.status AS request_status, r.requested_at, r.admin_note
-     FROM questions qu JOIN quizzes q ON q.id = qu.quiz_id
-     LEFT JOIN quiz_attempt_requests r ON r.id = (
-       SELECT MAX(r2.id) FROM quiz_attempt_requests r2
-       WHERE r2.user_id = ? AND r2.quiz_id = q.id
-         AND DATE(r2.quiz_date) = DATE(COALESCE(qu.scheduled_date, q.publish_date))
-     )
-     WHERE q.status = 'published'
-       AND DATE(COALESCE(qu.scheduled_date, q.publish_date)) < ?
-       AND NOT EXISTS (
-         SELECT 1 FROM attempts a WHERE a.user_id = ? AND a.quiz_id = q.id
-           AND DATE(COALESCE(a.attempt_date, a.created_at)) = DATE(COALESCE(qu.scheduled_date, q.publish_date))
-       )
-     GROUP BY q.id, q.title, DATE(COALESCE(qu.scheduled_date, q.publish_date)), r.status, r.requested_at, r.admin_note
-     ORDER BY quiz_date DESC, q.id DESC LIMIT 100`, [uid, today(), uid]);
-  return data.map((r) => ({ quizId: r.quiz_id, quizDate: String(r.quiz_date).slice(0, 10), title: r.title,
-    questionCount: Number(r.question_count), number: Number(r.quiz_number),
-    requestStatus: (r.request_status === 'pending' || r.request_status === 'granted' || r.request_status === 'rejected') ? r.request_status : null,
-    requestedAt: r.requested_at, adminNote: r.admin_note }));
-}
-
-export async function requestMissedAttempt(uid: number, quizId: number, date: string): Promise<'requested' | 'pending' | 'granted' | 'attempted' | 'invalid'> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= today() || quizId <= 0) return 'invalid';
-  return withTx(async (conn) => {
-    const locked = await txRows<{ id: number }>(conn, 'SELECT id FROM users WHERE id = ? FOR UPDATE', [uid]);
-    if (!locked.length) return 'invalid';
-    const questions = await txRows<{ id: number }>(conn,
-      `SELECT qu.id FROM questions qu JOIN quizzes q ON q.id = qu.quiz_id
-       WHERE q.id = ? AND q.status = 'published' AND DATE(COALESCE(qu.scheduled_date, q.publish_date)) = ? LIMIT 1`, [quizId, date]);
-    if (!questions.length) return 'invalid';
-    const attempted = await txRows<{ id: number }>(conn,
-      'SELECT id FROM attempts WHERE user_id = ? AND quiz_id = ? AND DATE(COALESCE(attempt_date, created_at)) = ? LIMIT 1', [uid, quizId, date]);
-    if (attempted.length) return 'attempted';
-    const prior = await txRows<{ status: string }>(conn,
-      'SELECT status FROM quiz_attempt_requests WHERE user_id = ? AND quiz_id = ? AND DATE(quiz_date) = ? ORDER BY id DESC LIMIT 1', [uid, quizId, date]);
-    if (prior[0]?.status === 'pending') return 'pending';
-    if (prior[0]?.status === 'granted') return 'granted';
-    await conn.query('DELETE FROM quiz_attempt_requests WHERE user_id = ? AND quiz_id = ? AND DATE(quiz_date) = ?', [uid, quizId, date]);
-    await conn.query(
-      "INSERT INTO quiz_attempt_requests (user_id, quiz_id, quiz_date, status, requested_at) VALUES (?, ?, ?, 'pending', ?)",
-      [uid, quizId, date, nowStr()]);
-    return 'requested';
-  });
-}
-
 /* ---------------- the saved timer ---------------- */
 
 export async function storedSession(uid: number, quizId: number, date: string) {
@@ -228,7 +124,7 @@ export async function freshGrant(uid: number, quizId: number, date: string, star
 }
 
 /** Starts (or resumes) the student's clock. Refreshing or switching device cannot reset it. Returns the deadline (unix seconds). */
-export async function startSession(uid: number, quizId: number, date: string, minutes: number): Promise<number> {
+export async function startSession(uid: number, quizId: number, date: string, minutes: number, untimed = false): Promise<number> {
   return withTx(async (conn) => {
     const lock = await txRows<{ id: number }>(conn, 'SELECT id FROM users WHERE id = ? FOR UPDATE', [uid]);
     if (!lock.length) throw new Error('Account unavailable.');
@@ -238,7 +134,8 @@ export async function startSession(uid: number, quizId: number, date: string, mi
     let reset = false;
     if (row && unix(row.expires_at) < now) reset = await freshGrant(uid, quizId, date, unix(row.started_at));
     if (!row || reset) {
-      const deadline = now + Math.max(1, minutes) * 60;
+      // A granted missed quiz has no countdown: the student can take it until they finish it.
+      const deadline = untimed ? now + 3650 * 86400 : now + Math.max(1, minutes) * 60;
       await conn.query(
         `INSERT INTO la_daily_quiz_sessions (user_id, quiz_id, quiz_date, started_at, expires_at) VALUES (?,?,?,?,?)
          ON DUPLICATE KEY UPDATE started_at = VALUES(started_at), expires_at = VALUES(expires_at)`,
@@ -258,16 +155,13 @@ export type SubmitOk = { ok: true; attemptId: number };
 const fail = (status: number, title: string, message: string, linkHref = '/dashboard', linkText = 'Back to Dashboard'): SubmitFail =>
   ({ ok: false, status, title, message, linkHref, linkText });
 
-export async function recalculateAttempt(conn: Tx, attemptId: number) {
-  const [r] = await txRows<{ earned: string; possible: string; pending: string; review: string; failed: string; correct: string }>(
+export async function recalculate(conn: Tx, attemptId: number) {
+  const [r] = await txRows<{ earned: string; possible: string; pending: string; correct: string }>(
     conn,
-     `SELECT COALESCE(SUM(marks_awarded),0) AS earned, COALESCE(SUM(max_marks),0) AS possible,
-            COALESCE(SUM(grading_status <> 'final'),0) AS pending,
-            COALESCE(SUM(grading_status = 'review'),0) AS review,
-            COALESCE(SUM(grading_status = 'failed'),0) AS failed,
-            COALESCE(SUM(is_correct),0) AS correct
+    `SELECT COALESCE(SUM(marks_awarded),0) AS earned, COALESCE(SUM(max_marks),0) AS possible,
+            COALESCE(SUM(grading_status <> 'final'),0) AS pending, COALESCE(SUM(is_correct),0) AS correct
      FROM quiz_attempt_answers WHERE attempt_id = ?`, [attemptId]);
-  const status = Number(r.pending) === 0 ? 'final' : Number(r.review) > 0 ? 'review' : Number(r.failed) > 0 ? 'failed' : 'pending';
+  const status = Number(r.pending) > 0 ? 'pending' : 'final';
   await conn.query('UPDATE attempts SET earned_marks = ?, possible_marks = ?, grading_status = ?, score = ? WHERE id = ?',
     [r.earned, r.possible, status, Number(r.correct), attemptId]);
 }
@@ -275,8 +169,7 @@ export async function recalculateAttempt(conn: Tx, attemptId: number) {
 export async function submitDaily(uid: number, quizId: number, date: string, form: FormData, receivedAtUnix: number): Promise<SubmitOk | SubmitFail> {
   const run = await storedSession(uid, quizId, date);
   const hasTimedSession = !!run && receivedAtUnix <= unix(run.expires_at) + SUBMISSION_GRACE_SECONDS;
-  const untimedGrant = await hasUntimedGrant(uid, quizId, date);
-  const quiz = hasTimedSession || untimedGrant ? await publishedQuiz(quizId) : null;
+  const quiz = hasTimedSession ? await publishedQuiz(quizId) : null;
   if (!quiz) {
     return fail(409, 'Quiz No Longer Available', 'This quiz is no longer available for your account. Your answers were not submitted.');
   }
@@ -321,7 +214,7 @@ export async function submitDaily(uid: number, quizId: number, date: string, for
            VALUES (?,?,?,?,?,?,?,?,?,?)`,
           [id, g.q.id, g.answer !== '' ? g.answer : null, full ? 1 : 0, g.grade.marks, g.grade.max, g.grade.status, g.grade.by, g.grade.feedback, JSON.stringify(g.grade.parts)]);
       }
-      await recalculateAttempt(conn, id);
+      await recalculate(conn, id);
       const [queued] = await txRows<{ n: number }>(conn, "SELECT COUNT(*) AS n FROM quiz_attempt_answers WHERE attempt_id = ? AND grading_status = 'queued'", [id]);
       if (Number(queued.n) > 0) {
         await conn.query("INSERT INTO la_daily_mark_jobs (attempt_id, status, available_at) VALUES (?, 'pending', ?)", [id, nowStr()]);
@@ -329,13 +222,13 @@ export async function submitDaily(uid: number, quizId: number, date: string, for
       return id;
     });
 
-    // The submitted attempt itself consumes the grant; keep the row for its audit history.
+    // Close this student's grant for this quiz/date now that it is finished.
     try {
       const note = `Completed after grant on ${nowStr().slice(0, 16)}`;
       await exec(
-        `UPDATE quiz_attempt_requests SET admin_note = ?
+        `UPDATE quiz_attempt_requests SET grant_until = DATE_SUB(?, INTERVAL 1 SECOND), admin_note = ?
          WHERE user_id = ? AND quiz_id = ? AND DATE(quiz_date) = DATE(?) AND status = 'granted'`,
-        [note, uid, quizId, date]);
+        [nowStr(), note, uid, quizId, date]);
     } catch (e) {
       console.error('Grant close after submit failed', e);
     }
@@ -354,8 +247,7 @@ class DuplicateError extends Error {}
 export type ResultDetail = {
   index: number; id: number; question: string; explanation: string; type: string;
   studentText: string; correctText: string; status: string; badge: string; cls: 'pending' | 'correct' | 'partial' | 'wrong';
-  feedback: string; aiDecision: string | null; aiConfidence: number | null;
-  parts: { label: string; answer: string; marks: number | null; max: number; status: string; feedback: string; aiDecision: string | null; aiConfidence: number | null }[];
+  feedback: string; parts: { label: string; answer: string; marks: number | null; max: number; status: string; feedback: string }[];
 };
 
 export type ResultData = {
@@ -382,7 +274,7 @@ export async function getResult(uid: number, quizId: number, date: string | null
 
   const answers = await rows<{
     question_id: number; student_answer: string | null; is_correct: number; marks_awarded: string | null; max_marks: string;
-    grading_status: string; grading_feedback: string | null; part_grades: string | null; ai_decision: string | null; ai_confidence: string | number | null;
+    grading_status: string; grading_feedback: string | null; part_grades: string | null;
   }>('SELECT * FROM quiz_attempt_answers WHERE attempt_id = ? ORDER BY question_id ASC', [a.id]);
 
   const snap = await snapshotGet(`daily_attempt:${a.id}`);
@@ -400,21 +292,18 @@ export async function getResult(uid: number, quizId: number, date: string | null
     let parts: ResultDetail['parts'] = [];
     try {
       const raw = JSON.parse(r.part_grades ?? '[]');
-      if (Array.isArray(raw)) parts = raw.map((p) => ({ label: String(p.label ?? ''), answer: String(p.answer ?? ''), marks: p.marks != null ? Number(p.marks) : null, max: Number(p.max ?? 0), status: String(p.status ?? ''), feedback: String(p.feedback ?? ''), aiDecision: p.ai_decision == null ? null : String(p.ai_decision), aiConfidence: p.ai_confidence == null ? null : Number(p.ai_confidence) }));
+      if (Array.isArray(raw)) parts = raw.map((p) => ({ label: String(p.label ?? ''), answer: String(p.answer ?? ''), marks: p.marks != null ? Number(p.marks) : null, max: Number(p.max ?? 0), status: String(p.status ?? ''), feedback: String(p.feedback ?? '') }));
     } catch { /* ignore */ }
     let studentText = given || 'Not answered';
     let correctText = '';
     try { studentText = dqAnswerText(q, given); correctText = dqModelText(q); } catch { /* broken structured question: show raw */ }
-    const badge = r.ai_decision === 'review' ? 'Needs teacher review'
-      : r.ai_decision === 'failed' ? 'Awaiting teacher review'
-      : !full ? 'Waiting for marking'
+    const badge = !full ? 'Waiting for marking'
       : awarded != null ? `${dqNumber(awarded)} / ${dqNumber(r.max_marks)} marks`
       : r.is_correct === 1 ? 'Correct' : 'Wrong';
     const cls = !full ? 'pending' : r.is_correct === 1 ? 'correct' : (awarded ?? 0) > 0 ? 'partial' : 'wrong';
     return {
       index: i + 1, id: Number(r.question_id), question: String(q.question ?? ''), explanation: String(q.explanation ?? ''), type: dqType(q),
       studentText, correctText, status: r.grading_status, badge, cls, feedback: r.grading_feedback ?? '', parts,
-      aiDecision: r.ai_decision ?? null, aiConfidence: r.ai_confidence == null ? null : Number(r.ai_confidence),
     };
   });
 
