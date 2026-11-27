@@ -9,6 +9,7 @@ import {
   attemptCount, dailyQuestions, findOpenQuiz, freshGrant, publishedQuiz, questionsForDate, quizNumber,
   startSession, storedSession, today,
 } from '@/lib/daily';
+import { grantedQuizFor } from '@/lib/missed';
 import { displayText, formatQuestionHtml } from '@/lib/rich';
 import { requireUser } from '@/lib/session';
 
@@ -37,21 +38,22 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? '') ? (sp.date as string) : t;
   const wantsStart = sp.start !== undefined;
 
-  // Past dates are the "missed quiz" flow, which arrives in the next part.
-  if (date < t) redirect('/dashboard');
+  // A past date is a "missed quiz" that the teacher has opened for this student (no time limit).
+  const isMissed = date < t;
+  if (isMissed && quizId <= 0) redirect('/granted');
 
   const nowUnix = Math.floor(Date.now() / 1000);
   const existingRun = quizId > 0 ? await storedSession(user.id, quizId, date) : null;
   const resuming = !!existingRun && Math.floor(new Date(existingRun.expires_at.replace(' ', 'T') + '+05:30').getTime() / 1000) > nowUnix;
-  const quiz = resuming ? await publishedQuiz(quizId) : await findOpenQuiz(user.id, quizId, date);
+  const quiz = resuming ? await publishedQuiz(quizId) : isMissed ? await grantedQuizFor(user.id, quizId, date) : await findOpenQuiz(user.id, quizId, date);
 
   const shell = (node: ReactNode) => <main className="shell narrow">{node}</main>;
 
   if (!quiz) {
     return shell(
       <Card icon="✦" title="No Quiz Available">
-        <p>There isn&apos;t an active Daily Quiz available for you right now. New quizzes will appear here when they are published.</p>
-        <Link className="btn" href="/dashboard">Back to Dashboard →</Link>
+        <p>{isMissed ? 'This quiz is not open for you. Ask your teacher to open it from the Missed Quizzes page.' : "There isn't an active Daily Quiz available for you right now. New quizzes will appear here when they are published."}</p>
+        <Link className="btn" href={isMissed ? '/missed' : '/dashboard'}>{isMissed ? 'Missed Quizzes →' : 'Back to Dashboard →'}</Link>
       </Card>,
     );
   }
@@ -97,14 +99,16 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
     return shell(
       <Card icon="📝" title={`Quiz ${pad(number)}`}>
         <p><strong>One attempt per student</strong> is allowed for this quiz.</p>
-        <p>This quiz contains <strong>{current.length} questions</strong> and has a time limit of <strong>{timeLimit} minutes</strong>.</p>
+        {isMissed
+          ? <p>This quiz from <strong>{date}</strong> has <strong>{current.length} questions</strong>. Your teacher opened it for you, so there is <strong>no time limit</strong>. Your answers are sent when you press Submit.</p>
+          : <p>This quiz contains <strong>{current.length} questions</strong> and has a time limit of <strong>{timeLimit} minutes</strong>.</p>}
         <Link className="btn" href={`/quiz?quiz=${quiz.id}&date=${date}&start=1`}>Start Quiz →</Link>
       </Card>,
     );
   }
 
   const questions = await dailyQuestions(user.id, quiz.id, date, current, true);
-  const deadline = await startSession(user.id, quiz.id, date, timeLimit);
+  const deadline = await startSession(user.id, quiz.id, date, timeLimit, isMissed);
   const secondsLeft = Math.max(0, deadline - Math.floor(Date.now() / 1000));
 
   return (
@@ -113,11 +117,10 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
         <div>
           <div className="eyebrow">DAILY QUIZ</div>
           <h1>Quiz {pad(number)}</h1>
-          <p>{questions.length} questions • One attempt • Time limit {timeLimit} minutes</p>
+          <p>{questions.length} questions • One attempt • {isMissed ? `Missed quiz (${date}) • No time limit` : `Time limit ${timeLimit} minutes`}</p>
         </div>
         <div className="timer-box">
-          <small>TIME REMAINING</small>
-          <QuizTimer seconds={secondsLeft} formId="quizForm" />
+          {isMissed ? <><small>NO TIME LIMIT</small><strong className="timer">∞</strong></> : <><small>TIME REMAINING</small><QuizTimer seconds={secondsLeft} formId="quizForm" /></>}
         </div>
       </section>
 

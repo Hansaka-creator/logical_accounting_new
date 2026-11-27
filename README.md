@@ -45,5 +45,26 @@ To test the email code step, add these in Vercel and set `MAIL_ENABLED` to `true
 
 - `/quiz` (take today's quiz), `/quiz/submit`, `/result`, and a real dashboard.
 - Handles all four question types: multiple choice, numeric, written, structured.
-- Written answers show "Waiting for marking" until the marking queue is built (Part 2b).
+- Written answers are marked by Gemini (see "Marking" below).
 - To try it, run `scripts/seed-sample-quiz.sql` in the TiDB SQL Editor. It adds one sample quiz for today.
+
+## Part 2b – Marking, missed quizzes, history
+
+- `/missed` (request missed quizzes), `/granted` (quizzes your teacher opened, no time limit), `/history`.
+- Written and structured answers are marked by Gemini in a queue. Confident marks (90%+) become final; unsure ones wait for teacher review.
+
+### Marking (Vercel settings)
+
+| Name | Value |
+|---|---|
+| `GEMINI_API_KEY` | your Google AI key (same one your old site uses) |
+| `DAILY_MARKING_MODEL` | `gemini-3.1-flash-lite` (optional, this is the default) |
+| `CRON_SECRET` | a long random text, 16+ characters |
+| `ADMIN_EMAIL` | where missed-quiz request emails go (optional) |
+
+Marking starts right after a student submits. As a safety net, set up **cron-job.org** to open this address every minute
+(it also retries answers that failed the first time):
+
+`https://YOUR-SITE.vercel.app/api/jobs/mark?key=YOUR_CRON_SECRET`
+
+Do not put your real Gemini key on the test site if the old site is also marking the same database.

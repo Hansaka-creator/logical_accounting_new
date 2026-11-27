@@ -124,7 +124,7 @@ export async function freshGrant(uid: number, quizId: number, date: string, star
 }
 
 /** Starts (or resumes) the student's clock. Refreshing or switching device cannot reset it. Returns the deadline (unix seconds). */
-export async function startSession(uid: number, quizId: number, date: string, minutes: number): Promise<number> {
+export async function startSession(uid: number, quizId: number, date: string, minutes: number, untimed = false): Promise<number> {
   return withTx(async (conn) => {
     const lock = await txRows<{ id: number }>(conn, 'SELECT id FROM users WHERE id = ? FOR UPDATE', [uid]);
     if (!lock.length) throw new Error('Account unavailable.');
@@ -134,7 +134,8 @@ export async function startSession(uid: number, quizId: number, date: string, mi
     let reset = false;
     if (row && unix(row.expires_at) < now) reset = await freshGrant(uid, quizId, date, unix(row.started_at));
     if (!row || reset) {
-      const deadline = now + Math.max(1, minutes) * 60;
+      // A granted missed quiz has no countdown: the student can take it until they finish it.
+      const deadline = untimed ? now + 3650 * 86400 : now + Math.max(1, minutes) * 60;
       await conn.query(
         `INSERT INTO la_daily_quiz_sessions (user_id, quiz_id, quiz_date, started_at, expires_at) VALUES (?,?,?,?,?)
          ON DUPLICATE KEY UPDATE started_at = VALUES(started_at), expires_at = VALUES(expires_at)`,
@@ -154,7 +155,7 @@ export type SubmitOk = { ok: true; attemptId: number };
 const fail = (status: number, title: string, message: string, linkHref = '/dashboard', linkText = 'Back to Dashboard'): SubmitFail =>
   ({ ok: false, status, title, message, linkHref, linkText });
 
-async function recalculate(conn: Tx, attemptId: number) {
+export async function recalculate(conn: Tx, attemptId: number) {
   const [r] = await txRows<{ earned: string; possible: string; pending: string; correct: string }>(
     conn,
     `SELECT COALESCE(SUM(marks_awarded),0) AS earned, COALESCE(SUM(max_marks),0) AS possible,
