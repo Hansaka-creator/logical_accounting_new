@@ -6,9 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:core": "tsx scripts/test-core.ts",
-    "test:daily": "tsx scripts/test-daily-core.ts",
-    "test:marking": "tsx scripts/test-marking.ts"
+    "test:core": "tsx scripts/test-core.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

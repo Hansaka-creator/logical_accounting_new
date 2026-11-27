@@ -1,10 +1,8 @@
-import { after, NextResponse } from 'next/server';
-import { processBatch } from '@/lib/marking';
+import { NextResponse } from 'next/server';
 import { getUser } from '@/lib/session';
 import { submitDaily } from '@/lib/daily';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
@@ -37,11 +35,5 @@ export async function POST(req: Request) {
   const result = await submitDaily(user.id, quizId, date, form, Math.floor(Date.now() / 1000));
   if (!result.ok) return page(result.status, result.title, result.message, result.linkHref, result.linkText);
 
-  // Start marking the written answers right away (the every-minute job is the safety net).
-  if ((process.env.GEMINI_API_KEY ?? '').trim()) {
-    after(async () => {
-      try { await processBatch(2, 45); } catch (e) { console.error('Marking after submit failed', e); }
-    });
-  }
   return NextResponse.redirect(new URL(`/result?quiz=${quizId}&date=${date}`, req.url), 303);
 }

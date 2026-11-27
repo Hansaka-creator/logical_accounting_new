@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import AppHeader from '@/components/AppHeader';
 import { dqNumber } from '@/lib/daily-core';
 import { getResult } from '@/lib/daily';
 import { formatQuestionHtml } from '@/lib/rich';
@@ -24,7 +23,6 @@ export default async function ResultPage({ searchParams }: { searchParams: Promi
 
   return (
     <main className="shell narrow">
-      <AppHeader />
       <div className="glass result-card">
         <div className="result-ring" style={{ ['--pct' as string]: r.pending ? 0 : r.percent }}>
           <div>
